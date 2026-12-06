@@ -179,7 +179,18 @@
 
         async function init() {
             try {
+                // Last inn Tilganger (overordnede, bekreftede opplysninger) først, deretter Brreg-registeret
+                try {
+                    await MoskeStore.loadPubliserte();
+                } catch (e) {
+                    console.warn("Kunne ikke laste publiserte tilganger:", e);
+                }
                 dataCache = await MoskeStore.loadUpubliserte();
+
+                // Oppdater umiddelbart dersom bekreftede opplysninger lagres i tilganger.html i en annen fane
+                MoskeStore.initStorageListener(() => {
+                    renderMoskeer();
+                });
                 
                 document.getElementById('stat-total').textContent = dataCache.totaltAntall;
                 const fylkeKeys = Object.keys(dataCache.fylker);
@@ -257,13 +268,15 @@
                     if (selectedKommune !== 'alle' && (m.kommune || '').toLowerCase() !== selectedKommune.toLowerCase()) {
                         return false;
                     }
+                    const kontaktInfo = MoskeStore.hentKontakt(m);
                     const matchNavn = (m.navn || '').toLowerCase().includes(searchVal);
                     const matchKommune = (m.kommune || '').toLowerCase().includes(searchVal);
                     const matchOrg = (m.orgnr || '').includes(searchVal);
                     const matchAdresse = (m.adresse || '').toLowerCase().includes(searchVal);
-                    const matchLeder = (m.styreleder || '').toLowerCase().includes(searchVal);
+                    const matchLeder = (kontaktInfo.lederNavn || '').toLowerCase().includes(searchVal);
+                    const matchImam = (kontaktInfo.imamNavn || '').toLowerCase().includes(searchVal);
                     const matchNett = (m.nettside || '').toLowerCase().includes(searchVal);
-                    return matchNavn || matchKommune || matchOrg || matchAdresse || matchLeder || matchNett;
+                    return matchNavn || matchKommune || matchOrg || matchAdresse || matchLeder || matchImam || matchNett;
                 });
 
                 if (filtrerte.length === 0) continue;
@@ -279,9 +292,18 @@
                     </div>
                     <div class="moske-liste">
                         ${filtrerte.map(m => {
-                            const lederHtml = m.styreleder
-                                ? `<span class="kontakt-item">👤 Styreleder: <strong>${escapeHtml(m.styreleder)}</strong></span>`
+                            const info = MoskeStore.hentKontakt(m);
+                            const lederBadge = info.lederBekreftet
+                                ? ' <span style="font-size:10px; background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; font-weight:700; border:1px solid #86efac;">✅ Bekreftet (Tilganger)</span>'
+                                : (info.lederKilde === 'brreg' ? ' <span style="font-size:10px; color:#64748b;">(Brreg)</span>' : '');
+
+                            const lederHtml = info.lederNavn
+                                ? `<span class="kontakt-item">👤 Styreleder: <strong>${escapeHtml(info.lederNavn)}</strong>${info.lederMobil ? ' &middot; 📱 ' + escapeHtml(info.lederMobil) : ''}${lederBadge}</span>`
                                 : `<span class="kontakt-item kontakt-mangler">👤 Styreleder: Ikke innhentet</span>`;
+
+                            const imamHtml = (info.imamNavn || info.imamMobil)
+                                ? `<span class="kontakt-item">👳 Imam: <strong>${escapeHtml(info.imamNavn || 'Imam')}</strong>${info.imamMobil ? ' &middot; 📱 ' + escapeHtml(info.imamMobil) : ''} <span style="font-size:10px; background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; font-weight:700; border:1px solid #86efac;">✅ Tilganger</span></span>`
+                                : '';
 
                             const safeNett = m.nettside ? (m.nettside.startsWith('http') ? m.nettside : 'https://' + m.nettside) : '';
                             const nettHtml = m.nettside
@@ -296,6 +318,7 @@
                                     <div class="moske-detaljer" style="font-size:12px; color:#64748b; margin-top:2px;">${escapeHtml(m.adresse || 'Ingen adresse registrert')}</div>
                                     <div class="moske-kontakt">
                                         ${lederHtml}
+                                        ${imamHtml}
                                         ${nettHtml}
                                     </div>
                                 </div>

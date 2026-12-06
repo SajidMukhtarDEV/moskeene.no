@@ -249,12 +249,23 @@ function visMoskeIHero(m) {
 
     const kartUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.navn + ' ' + (m.adresse || '') + ' ' + m.kommune)}`;
     
-    // 1. Kontaktpersoner (Styreleder og Imam)
+    // 1. Kontaktpersoner (Overordnet: Tilganger -> Reserve: Brreg)
     const k = m.kontakt || {};
-    const lederNavn = (k.styreleder && k.styreleder.navn) || m.styreleder || 'Ikke oppgitt i registeret';
-    const lederMobil = (k.styreleder && k.styreleder.mobil) ? k.styreleder.mobil.trim() : '';
-    const imamNavn = (k.imam && k.imam.navn) ? k.imam.navn.trim() : '';
-    const imamMobil = (k.imam && k.imam.mobil) ? k.imam.mobil.trim() : '';
+    const kontaktInfo = (window.MoskeStore && typeof MoskeStore.hentKontakt === 'function')
+        ? MoskeStore.hentKontakt(m)
+        : {
+            lederNavn: (k.styreleder && k.styreleder.navn) || m.styreleder || '',
+            lederMobil: (k.styreleder && k.styreleder.mobil) ? k.styreleder.mobil.trim() : '',
+            lederBekreftet: Boolean(k.styreleder && k.styreleder.bekreftet),
+            lederKilde: (k.styreleder && k.styreleder.navn) ? 'tilganger' : 'brreg',
+            imamNavn: (k.imam && k.imam.navn) ? k.imam.navn.trim() : '',
+            imamMobil: (k.imam && k.imam.mobil) ? k.imam.mobil.trim() : '',
+            imamBekreftet: Boolean(k.imam && k.imam.bekreftet)
+        };
+    const lederNavn = kontaktInfo.lederNavn || 'Ikke oppgitt i registeret';
+    const lederMobil = kontaktInfo.lederMobil;
+    const imamNavn = kontaktInfo.imamNavn;
+    const imamMobil = kontaktInfo.imamMobil;
 
     // 2. Fredagsbønn detaljer
     let fredagTekst = 'Ikke bekreftet ennå';

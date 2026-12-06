@@ -81,6 +81,92 @@ const MoskeStore = {
         return alle.find(m => m.orgnr === orgnr) || null;
     },
 
+    /**
+     * PRIORITERINGSREGEL (Overordnet kilde = Tilganger, Reserve = Brreg):
+     * Returnerer alltid bekreftede opplysninger fra Tilganger (publisert-moskeer / localStorage) først.
+     * Kun dersom ingenting er registrert i Tilganger, faller den tilbake på Brreg (m.styreleder).
+     */
+    hentKontakt(m) {
+        if (!m) {
+            return {
+                lederNavn: '',
+                lederMobil: '',
+                lederBekreftet: false,
+                lederKilde: 'mangler',
+                imamNavn: '',
+                imamMobil: '',
+                imamBekreftet: false
+            };
+        }
+
+        // Slå opp eventuell overordnet oppføring fra Tilganger-registeret (publisert-cache) via orgnr
+        const tilgangMoske = (m.orgnr && this._cache) ? this.getMoskeByOrgnr(m.orgnr) : null;
+        const kTilgang = (tilgangMoske && tilgangMoske.kontakt) || {};
+        const kLokal = m.kontakt || {};
+
+        const tilgangLederObj = kTilgang.styreleder || {};
+        const lokalLederObj = kLokal.styreleder || {};
+        const tilgangImamObj = kTilgang.imam || {};
+        const lokalImamObj = kLokal.imam || {};
+
+        const tilgangLederNavn = (tilgangLederObj.navn || '').trim();
+        const lokalLederNavn = (lokalLederObj.navn || '').trim();
+        const tilgangLederMobil = (tilgangLederObj.mobil || '').trim();
+        const lokalLederMobil = (lokalLederObj.mobil || '').trim();
+
+        const erTilgangBekreftet = Boolean(
+            tilgangLederObj.bekreftet ||
+            (tilgangMoske && tilgangMoske.styrelederBekreftet) ||
+            tilgangLederMobil
+        );
+        const erLokalBekreftet = Boolean(
+            lokalLederObj.bekreftet ||
+            m.styrelederBekreftet ||
+            lokalLederMobil
+        );
+
+        let lederNavn = '';
+        let lederKilde = 'mangler';
+        const lederBekreftet = erTilgangBekreftet || erLokalBekreftet;
+
+        if (erTilgangBekreftet && tilgangLederNavn) {
+            lederNavn = tilgangLederNavn;
+            lederKilde = 'tilganger';
+        } else if (erLokalBekreftet && lokalLederNavn) {
+            lederNavn = lokalLederNavn;
+            lederKilde = 'tilganger';
+        } else if (tilgangLederNavn) {
+            lederNavn = tilgangLederNavn;
+            lederKilde = 'tilganger';
+        } else if (lokalLederNavn) {
+            lederNavn = lokalLederNavn;
+            lederKilde = 'tilganger';
+        } else if (m.styreleder && m.styreleder.trim()) {
+            lederNavn = m.styreleder.trim();
+            lederKilde = 'brreg';
+        }
+
+        const lederMobil = tilgangLederMobil || lokalLederMobil || '';
+        const imamNavn = (tilgangImamObj.navn || lokalImamObj.navn || '').trim();
+        const imamMobil = (tilgangImamObj.mobil || lokalImamObj.mobil || '').trim();
+        const imamBekreftet = Boolean(
+            tilgangImamObj.bekreftet ||
+            lokalImamObj.bekreftet ||
+            imamNavn ||
+            imamMobil
+        );
+
+        return {
+            lederNavn,
+            lederMobil,
+            lederBekreftet,
+            lederKilde,
+            imamNavn,
+            imamMobil,
+            imamBekreftet
+        };
+    },
+
     // Lagrer oppdateringer (f.eks. fra Min Moské eller Kodegenerator) til cache og trigger synkronisering
     savePubliserte(data) {
         this._cache = data;
