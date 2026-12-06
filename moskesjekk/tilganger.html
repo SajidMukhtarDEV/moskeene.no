@@ -437,7 +437,7 @@
             let medImam = 0;
             moskeer.forEach(m => {
                 if (m.kontakt && m.kontakt.pin) medKode++;
-                if (m.kontakt && m.kontakt.imam && m.kontakt.imam.navn) medImam++;
+                if (m.kontakt && m.kontakt.imam && (m.kontakt.imam.navn || m.kontakt.imam.mobil)) medImam++;
             });
 
             document.getElementById('statKoder').textContent = medKode;
@@ -556,7 +556,7 @@
             MoskeStore.savePubliserte(moskeData);
             renderTabell();
             oppdaterStatistikk();
-            showToast(`✅ Bekreftede opplysninger (låst mot Brreg) lagret for ${m.navn}!`);
+            showToast(`✅ Lagret lokalt for ${m.navn}! Husk «Last ned oppdatert JSON» for permanent publisering.`);
         }
 
         function kopierSmsForLeder() {
@@ -792,9 +792,9 @@
                             ${avvikHtml}
                         </td>
                         <td>
-                            ${iNavn ? `
+                            ${(iNavn || iMobil) ? `
                                 <div style="font-weight:600; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                    <span>${escapeHtml(iNavn)}</span>
+                                    <span>${escapeHtml(iNavn || 'Imam (navn ikke oppgitt)')}</span>
                                     ${iBekreftet ? `<span style="font-size:10px; background:#dcfce7; color:#15803d; padding:1px 6px; border-radius:4px; font-weight:700; border:1px solid #86efac;">✅ Bekreftet</span>` : ''}
                                 </div>
                                 <div style="font-size:12px; color:#475569;">${iMobil ? '📱 ' + escapeHtml(iMobil) : '<span style="color:#94a3b8;">Uten mobil</span>'}</div>

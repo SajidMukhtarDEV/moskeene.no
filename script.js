@@ -308,14 +308,14 @@ function visMoskeIHero(m) {
                     </div>
                 </div>
 
-                <!-- Imam (vises kun dersom registrert) -->
-                ${imamNavn ? `
+                <!-- Imam (vises dersom navn eller mobil er registrert) -->
+                ${(imamNavn || imamMobil) ? `
                 <div class="hero-detalj-boks">
                     <span class="detalj-ikon">👳</span>
                     <div>
                         <div class="detalj-tittel">Imam</div>
                         <div class="detalj-tekst">
-                            ${escapeHtml(imamNavn)}
+                            ${escapeHtml(imamNavn || 'Imam')}
                             ${imamMobil ? `<div style="margin-top:3px; font-size:12px;"><a href="tel:${escapeHtml(imamMobil.replace(/\s+/g, ''))}" style="color:var(--accent-burgunder); font-weight:600; text-decoration:none;">📞 Ring ${escapeHtml(imamMobil)}</a></div>` : ''}
                         </div>
                     </div>
