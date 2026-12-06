@@ -267,7 +267,7 @@
             </div>
             
             <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:12px 16px; margin-bottom:16px; font-size:13px; color:#166534; line-height:1.5;">
-                <strong>🔒 Sikkerhets- og ansvarsregel:</strong> Styrelederens mobilnummer kan <strong>kun registreres og endres her av deg (administrator)</strong>. I moskeens egen selvbetjeningsportal (<em>Min Moské</em>) er styrelederens mobil låst og skrivebeskyttet slik at ingen uvedkommende kan endre eierforholdet. Imamens opplysninger kan derimot fritt legges inn og endres av styrelederen i portalen.
+                <strong>🔒 Sikkerhets- og ansvarsregel:</strong> Styrelederens mobilnummer kan <strong>kun registreres og endres her av deg (administrator)</strong>. Når du lagrer bekreftet navn og telefonnummer her, merkes de automatisk som <strong>✅ Bekreftet</strong> og kan <strong>aldri overskrives av Brønnøysundregistrene (Brreg)</strong>. Bruk avvikssjekken under for kun å få varsel dersom Brreg viser et annet navn.
             </div>
 
             <!-- Velg moské -->
@@ -355,12 +355,18 @@
 
         <!-- 2. KOMPLETT NØKKELREGISTER (TABELL) -->
         <div class="table-wrap">
-            <div class="filter-row">
+            <div class="filter-row" style="flex-wrap:wrap; gap:8px;">
                 <input type="text" id="sokeFelt" class="filter-input" placeholder="🔍 Søk på moské, styreleder, imam, kommune eller kode..." oninput="filtrerTabell()">
+                <button type="button" id="btnBrregAvvik" class="btn btn-secondary" onclick="sjekkAvvikMotBrreg()" style="padding:8px 14px; font-size:13px;">
+                    <span>🔍</span> Sjekk avvik mot Brreg (uten å endre)
+                </button>
                 <button type="button" class="btn btn-sm-primary" onclick="eksporterJsonMedKoder()" style="padding:8px 14px;">
                     <span>💾</span> Last ned oppdatert JSON med koder
                 </button>
             </div>
+
+            <!-- Avvikspanel (vises kun når avvikssjekk kjøres – endrer aldri lagrede data) -->
+            <div id="brregAvvikPanel" style="display:none; margin-bottom:16px; padding:14px 16px; border-radius:10px; font-size:13px; line-height:1.5;"></div>
 
             <div style="overflow-x:auto;">
                 <table id="nokkelTabell">
@@ -517,11 +523,17 @@
             }
 
             if (!m.kontakt) m.kontakt = {};
+            const iDag = new Date().toISOString().slice(0, 10);
+            const lederNavn = lNavn || m.styreleder || '';
+
             m.kontakt.styreleder = {
-                navn: lNavn || m.styreleder || '',
+                navn: lederNavn,
                 mobil: lMobil, // Registrert eksklusivt av administrator!
                 epost: (m.kontakt.styreleder && m.kontakt.styreleder.epost) || '',
-                kode: lKode
+                kode: lKode,
+                bekreftet: Boolean(lederNavn || lMobil),
+                kilde: 'manuell',
+                bekreftetDato: iDag
             };
             m.kontakt.pin = lKode; // Hoved-PIN
 
@@ -529,16 +541,22 @@
                 navn: iNavn,
                 mobil: iMobil,
                 epost: (m.kontakt.imam && m.kontakt.imam.epost) || '',
-                kode: iKode
+                kode: iKode,
+                bekreftet: Boolean(iNavn || iMobil),
+                kilde: 'manuell',
+                bekreftetDato: (iNavn || iMobil) ? iDag : ''
             };
 
-            // Oppdater også overordnet styreleder-felt
-            if (lNavn) m.styreleder = lNavn;
+            // Oppdater også overordnet styreleder-felt og lås mot Brreg
+            if (lNavn) {
+                m.styreleder = lNavn;
+                m.styrelederBekreftet = true;
+            }
 
             MoskeStore.savePubliserte(moskeData);
             renderTabell();
             oppdaterStatistikk();
-            showToast(`✅ Opplysninger og 8-sifret kode lagret for ${m.navn}!`);
+            showToast(`✅ Bekreftede opplysninger (låst mot Brreg) lagret for ${m.navn}!`);
         }
 
         function kopierSmsForLeder() {
@@ -613,6 +631,103 @@
             });
         }
 
+        // Kun i minnet – lagrer aldri Brreg-navn over bekreftede data
+        let brregAvvikMap = {};
+
+        function normaliserNavn(s) {
+            return (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        }
+
+        async function sjekkAvvikMotBrreg() {
+            const btn = document.getElementById('btnBrregAvvik');
+            const panel = document.getElementById('brregAvvikPanel');
+            const moskeer = hentAllePubliserteMoskeer();
+            if (!moskeer.length) return;
+
+            btn.disabled = true;
+            brregAvvikMap = {};
+            panel.style.display = 'block';
+            panel.style.background = '#eff6ff';
+            panel.style.border = '1px solid #93c5fd';
+            panel.style.color = '#1e3a8a';
+            panel.innerHTML = `⏳ Sjekker ${moskeer.length} publiserte moskeer mot Brønnøysundregistrene (kun lesing – ingenting endres)...`;
+
+            let ferdig = 0;
+            const avvikListe = [];
+            const batchSize = 4;
+
+            for (let i = 0; i < moskeer.length; i += batchSize) {
+                const batch = moskeer.slice(i, i + batchSize);
+                await Promise.all(batch.map(async (m) => {
+                    const k = m.kontakt || {};
+                    const lokaltNavn = (k.styreleder && k.styreleder.navn) || m.styreleder || '';
+                    try {
+                        const res = await fetch(`https://data.brreg.no/enhetsregisteret/api/enheter/${encodeURIComponent(m.orgnr)}/roller`);
+                        if (res.ok) {
+                            const jsonR = await res.json();
+                            let brregNavn = '';
+                            if (jsonR.rollegrupper) {
+                                for (const rg of jsonR.rollegrupper) {
+                                    if (rg.type && rg.type.kode === 'STYR' && rg.roller) {
+                                        for (const r of rg.roller) {
+                                            if (r.type && r.type.kode === 'LEDE' && !r.fratraadt && r.person && r.person.navn) {
+                                                const p = r.person.navn;
+                                                brregNavn = [p.fornavn, p.mellomnavn, p.etternavn].filter(Boolean).join(' ').trim();
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (brregNavn) break;
+                                }
+                            }
+                            const harAvvik = Boolean(brregNavn && normaliserNavn(brregNavn) !== normaliserNavn(lokaltNavn));
+                            brregAvvikMap[m.orgnr] = { brregNavn, harAvvik };
+                            if (harAvvik) {
+                                avvikListe.push({
+                                    orgnr: m.orgnr,
+                                    moske: m.navn,
+                                    lokaltNavn: lokaltNavn || '(mangler)',
+                                    brregNavn,
+                                    bekreftet: Boolean(k.styreleder && k.styreleder.bekreftet)
+                                });
+                            }
+                        }
+                    } catch (e) {
+                        // Ignorer enkeltfeil ved nettverksbrudd
+                    }
+                    ferdig++;
+                }));
+                panel.innerHTML = `⏳ Sjekker mot Brønnøysundregistrene... ${ferdig} av ${moskeer.length} fullført (${avvikListe.length} avvik funnet så langt).`;
+            }
+
+            btn.disabled = false;
+            renderTabell();
+
+            if (avvikListe.length === 0) {
+                panel.style.background = '#f0fdf4';
+                panel.style.border = '1px solid #86efac';
+                panel.style.color = '#166534';
+                panel.innerHTML = `✅ <strong>Ingen navneavvik funnet!</strong> Alle sjekkede moskeer samsvarer med aktiv styreleder i Brønnøysundregistrene. Ingenting ble endret.`;
+            } else {
+                panel.style.background = '#fffbeb';
+                panel.style.border = '1.5px solid #f59e0b';
+                panel.style.color = '#78350f';
+                panel.innerHTML = `
+                    <div style="font-weight:700; margin-bottom:8px;">⚠️ Fant ${avvikListe.length} avvik mot Brønnøysundregistrene (dine lagrede navn ble IKKE endret):</div>
+                    <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px;">
+                        ${avvikListe.map(a => `
+                            <li>
+                                <strong>${escapeHtml(a.moske)}</strong> (${escapeHtml(a.orgnr)}):
+                                Ditt navn: <strong>${escapeHtml(a.lokaltNavn)}</strong> ${a.bekreftet ? '<span style="color:#15803d; font-weight:700;">[✅ Bekreftet]</span>' : ''}
+                                &nbsp;|&nbsp; I Brreg: <strong>${escapeHtml(a.brregNavn)}</strong>
+                                &nbsp;<button type="button" class="btn-sm" onclick="settMoskeIgen('${escapeHtml(a.orgnr)}')" style="padding:2px 8px; font-size:11px; margin-left:4px;">✏️ Sjekk / rediger</button>
+                            </li>
+                        `).join('')}
+                    </ul>
+                `;
+            }
+        }
+
         function renderTabell() {
             const tbody = document.getElementById('tabellKropp');
             const moskeer = hentAllePubliserteMoskeer();
@@ -640,10 +755,19 @@
                 const lNavn = (k.styreleder && k.styreleder.navn) || m.styreleder || 'Ikke oppgitt';
                 const lMobil = (k.styreleder && k.styreleder.mobil) || '';
                 const lKode = (k.styreleder && k.styreleder.kode) || k.pin || 'Mangler';
+                const lBekreftet = Boolean((k.styreleder && k.styreleder.bekreftet) || m.styrelederBekreftet);
 
                 const iNavn = (k.imam && k.imam.navn) || '';
                 const iMobil = (k.imam && k.imam.mobil) || '';
                 const iKode = (k.imam && k.imam.kode) || '';
+                const iBekreftet = Boolean(k.imam && k.imam.bekreftet);
+
+                const avvikInfo = brregAvvikMap[m.orgnr];
+                const avvikHtml = (avvikInfo && avvikInfo.harAvvik)
+                    ? `<div style="margin-top:5px; padding:4px 8px; background:#fef3c7; border:1px solid #f59e0b; border-radius:6px; font-size:11px; color:#92400e;">
+                           ⚠️ <strong>Avvik mot Brreg:</strong> I Brreg står <strong>${escapeHtml(avvikInfo.brregNavn)}</strong> (ditt navn er beholdt)
+                       </div>`
+                    : '';
 
                 return `
                     <tr>
@@ -652,7 +776,10 @@
                             <div style="font-size:11px; color:#64748B;">📍 ${escapeHtml(m.kommune)} &bull; Org.nr: <strong>${escapeHtml(m.orgnr)}</strong></div>
                         </td>
                         <td>
-                            <div style="font-weight:600;">${escapeHtml(lNavn)}</div>
+                            <div style="font-weight:600; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <span>${escapeHtml(lNavn)}</span>
+                                ${lBekreftet ? `<span style="font-size:10px; background:#dcfce7; color:#15803d; padding:1px 6px; border-radius:4px; font-weight:700; border:1px solid #86efac;" title="Manuelt bekreftet – beskyttet mot overskriving fra Brreg">✅ Bekreftet</span>` : ''}
+                            </div>
                             <div style="font-size:12px; margin-top:2px;">
                                 ${lMobil ? `
                                     <span style="color:#1e293b; font-weight:600;">📱 ${escapeHtml(lMobil)}</span>
@@ -662,10 +789,14 @@
                                 `}
                             </div>
                             <div style="margin-top:4px;"><span class="pin-pill">${escapeHtml(lKode)}</span></div>
+                            ${avvikHtml}
                         </td>
                         <td>
                             ${iNavn ? `
-                                <div style="font-weight:600;">${escapeHtml(iNavn)}</div>
+                                <div style="font-weight:600; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <span>${escapeHtml(iNavn)}</span>
+                                    ${iBekreftet ? `<span style="font-size:10px; background:#dcfce7; color:#15803d; padding:1px 6px; border-radius:4px; font-weight:700; border:1px solid #86efac;">✅ Bekreftet</span>` : ''}
+                                </div>
                                 <div style="font-size:12px; color:#475569;">${iMobil ? '📱 ' + escapeHtml(iMobil) : '<span style="color:#94a3b8;">Uten mobil</span>'}</div>
                                 <div style="margin-top:4px;"><span class="pin-pill" style="background:#dcfce7; color:#15803d; border-color:#86efac;">${escapeHtml(iKode || 'Ingen kode')}</span></div>
                             ` : `<span style="color:#94a3b8; font-size:12px; font-style:italic;">Kan registreres av styreleder</span>`}

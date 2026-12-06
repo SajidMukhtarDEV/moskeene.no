@@ -349,8 +349,9 @@
                                 if (jsonE.hjemmeside) m.nettside = jsonE.hjemmeside.trim();
                             }
                         }
-                        // 2. Styreleder
-                        if (!m.styreleder) {
+                        // 2. Styreleder (aldri overskriv dersom bekreftet manuelt)
+                        const erBekreftet = Boolean(m.styrelederBekreftet || (m.kontakt && m.kontakt.styreleder && m.kontakt.styreleder.bekreftet));
+                        if (!m.styreleder && !erBekreftet) {
                             const resR = await fetch(`https://data.brreg.no/enhetsregisteret/api/enheter/${m.orgnr}/roller`);
                             if (resR.ok) {
                                 const jsonR = await resR.json();
@@ -358,7 +359,7 @@
                                     for (const rg of jsonR.rollegrupper) {
                                         if (rg.type && rg.type.kode === 'STYR' && rg.roller) {
                                             for (const r of rg.roller) {
-                                                if (r.type && r.type.kode === 'LEDE' && r.person && r.person.navn) {
+                                                if (r.type && r.type.kode === 'LEDE' && !r.fratraadt && r.person && r.person.navn) {
                                                     const p = r.person.navn;
                                                     const deler = [p.fornavn, p.mellomnavn, p.etternavn].filter(Boolean);
                                                     m.styreleder = deler.join(' ');
